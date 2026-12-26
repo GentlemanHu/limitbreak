@@ -198,7 +198,9 @@ final class TrayRuntime: ObservableObject {
         let process = Process()
         process.executableURL = resources.appendingPathComponent("bin/orchestrator")
         // Paused until this app has armed its own IPC; the user's choice is restored afterwards.
-        process.arguments = ["run", "--config", configURL.path, "--startup-paused"]
+        // --owner-pid makes the daemon exit if this app dies without quitting (crash, force quit),
+        // so a stale daemon never keeps the database lock and blocks the next launch.
+        process.arguments = ["run", "--config", configURL.path, "--startup-paused", "--owner-pid", String(ProcessInfo.processInfo.processIdentifier)]
         process.currentDirectoryURL = resources
         var environment = ProcessInfo.processInfo.environment
         let keyName = (try readConfig())["management_key_env"] as? String ?? "CPA_MANAGEMENT_KEY"

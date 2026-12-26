@@ -45,6 +45,7 @@ func execute(args []string) error {
 	path := f.String("config", "runtime/config.json", "私有配置文件")
 	listen := f.String("listen", "", "仅 run：覆盖 loopback 监听地址")
 	startupPaused := f.Bool("startup-paused", false, "仅 run：启动前暂停持久策略；保留其他设置")
+	ownerPID := f.Int("owner-pid", 0, "仅 run：主应用进程 PID；该进程退出后守护器随之退出，避免残留实例占用数据库锁")
 	engineVersion := f.String("engine-version", "", "生成 Hooks 时提供已确认的 Desktop 内嵌 Code 版本")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
@@ -62,7 +63,7 @@ func execute(args []string) error {
 	case "set-key":
 		return setKey(*path)
 	case "run":
-		return runDaemon(*path, *listen, *startupPaused)
+		return runDaemon(*path, *listen, *startupPaused, *ownerPID)
 	case "hook":
 		return forwardHook(*path)
 	case "hooks-config":
@@ -137,7 +138,7 @@ func initialize(path string) error {
 }
 
 func run(path, listen string) error {
-	return runDaemon(path, listen, false)
+	return runDaemon(path, listen, false, 0)
 }
 
 func pauseBeforeRun(ctx context.Context, engine server.Engine) error {
@@ -152,7 +153,12 @@ func pauseBeforeRun(ctx context.Context, engine server.Engine) error {
 	return engine.SetPolicy(ctx, p)
 }
 
-func runDaemon(path, listen string, startupPaused bool) error {
+func hostOwnerProbe(pid int) (time.Time, bool) {
+	p, ok := host.Lookup(pid)
+	return p.Start, ok
+}
+
+func runDaemon(path, listen string, startupPaused bool, ownerPID int) error {
 	c, err := config.Load(path)
 	if err != nil {
 		return err
@@ -209,6 +215,9 @@ func runDaemon(path, listen string, startupPaused bool) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if ownerPID > 0 && runtime.GOOS == "darwin" {
+		go watchOwner(ctx, ownerPID, hostOwnerProbe, time.Second, stop)
+	}
 	if startupPaused {
 		if err := pauseBeforeRun(ctx, engine); err != nil {
 			return err

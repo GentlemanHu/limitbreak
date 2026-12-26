@@ -2,6 +2,11 @@
 
 All notable changes are listed here. Versions follow the `VERSION` file and [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- LimitBreak could stop working after the app was killed or crashed without a clean quit (for example when a macOS update restarted WindowServer). The bundled daemon was left running, still holding the database lock and port 8329, so the next launch could not start its own daemon: the app showed "自有后台有界等待后仍未就绪；未授权桌面执行", "额度来源读取失败" and "等待本地服务", with all counters at zero. The app now passes its PID to the daemon (`--owner-pid`); the daemon watches it and exits within a second of the app disappearing, so the next launch starts cleanly. A reused PID is not mistaken for the owner (the process start time is compared).
+
 ## [1.0.2] - 2026-10-24
 
 ### Added
